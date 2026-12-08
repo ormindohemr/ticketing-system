@@ -8,8 +8,11 @@ function TicketDetails({ user, onLogout }) {
 
     const [history, setHistory] = useState([]);
     const [comments, setComments] = useState([]);
-
     const [newComment, setNewComment] = useState('');
+    const [attachments, setAttachments] = useState([]);
+    const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+    const [uploadingAttachments, setUploadingAttachments] = useState(false);
+    const [selectedFiles, setSelectedFiles] = useState([]);
 
     const [loading, setLoading] = useState(true);
     const [historyLoading, setHistoryLoading] = useState(true);
@@ -20,6 +23,8 @@ function TicketDetails({ user, onLogout }) {
 
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+
+    
 
     /*
     |--------------------------------------------------------------------------
@@ -804,18 +809,256 @@ function TicketDetails({ user, onLogout }) {
         }
     };
 
+
+    /*
+|--------------------------------------------------------------------------
+| Load attachments
+|--------------------------------------------------------------------------
+*/
+const loadAttachments = async () => {
+    try {
+        setAttachmentsLoading(true);
+
+        const response = await fetch(
+            `/tickets/${ticketId}/attachments`,
+            {
+                method: 'GET',
+                headers: {
+                    Accept: 'application/json',
+                },
+                credentials: 'same-origin',
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message ||
+                    'Failed to load attachments.'
+            );
+        }
+
+        setAttachments(
+            Array.isArray(data) ? data : []
+        );
+
+    } catch (error) {
+        console.error(
+            'Failed to load attachments:',
+            error
+        );
+
+    } finally {
+        setAttachmentsLoading(false);
+    }
+};
+
+/*
+|--------------------------------------------------------------------------
+| Upload attachments
+|--------------------------------------------------------------------------
+*/
+const handleUploadAttachments = async (e) => {
+
+    e.preventDefault();
+
+    if (selectedFiles.length === 0) {
+        setError('Please select at least one file.');
+        return;
+    }
+
+    if (selectedFiles.length > 5) {
+        setError('You can upload a maximum of 5 files at a time.');
+        return;
+    }
+
+    try {
+
+        setUploadingAttachments(true);
+        setError('');
+        setMessage('');
+
+        const formData = new FormData();
+
+        selectedFiles.forEach((file) => {
+            formData.append('attachments[]', file);
+        });
+
+        const csrfMeta = document.querySelector(
+            'meta[name="csrf-token"]'
+        );
+
+        const csrfToken = csrfMeta
+            ? csrfMeta.getAttribute('content')
+            : '';
+
+        const response = await fetch(
+            `/tickets/${ticketId}/attachments`,
+            {
+                method: 'POST',
+
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    Accept: 'application/json',
+                },
+
+                credentials: 'same-origin',
+
+                body: formData,
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message ||
+                'Failed to upload attachments.'
+            );
+        }
+
+        setMessage(
+            'Attachments uploaded successfully.'
+        );
+
+        setSelectedFiles([]);
+
+        const fileInput = document.getElementById(
+            'ticket-attachments'
+        );
+
+        if (fileInput) {
+            fileInput.value = '';
+        }
+
+        await loadAttachments();
+
+    } catch (err) {
+
+        console.error(
+            'Error uploading attachments:',
+            err
+        );
+
+        setError(
+            err.message ||
+            'Failed to upload attachments.'
+        );
+
+    } finally {
+
+        setUploadingAttachments(false);
+
+    }
+};
+
+/*
+|--------------------------------------------------------------------------
+| Delete attachment
+|--------------------------------------------------------------------------
+*/
+const handleDeleteAttachment = async (attachmentId) => {
+
+    const confirmed = window.confirm(
+        'Delete this attachment?'
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+
+        setError('');
+        setMessage('');
+
+        const csrfMeta = document.querySelector(
+            'meta[name="csrf-token"]'
+        );
+
+        const csrfToken = csrfMeta
+            ? csrfMeta.getAttribute('content')
+            : '';
+
+        const response = await fetch(
+            `/attachments/${attachmentId}`,
+            {
+                method: 'DELETE',
+
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    Accept: 'application/json',
+                },
+
+                credentials: 'same-origin',
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message ||
+                'Failed to delete attachment.'
+            );
+        }
+
+        setMessage(
+            'Attachment deleted successfully.'
+        );
+
+        setAttachments((prev) =>
+            prev.filter(
+                (item) => item.id !== attachmentId
+            )
+        );
+
+    } catch (err) {
+
+        console.error(
+            'Error deleting attachment:',
+            err
+        );
+
+        setError(
+            err.message ||
+            'Failed to delete attachment.'
+        );
+
+    }
+};
+
+const formatFileSize = (bytes) => {
+
+    if (!bytes) {
+        return 'Unknown size';
+    }
+
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
     /*
     |--------------------------------------------------------------------------
     | INITIAL LOAD
     |--------------------------------------------------------------------------
     */
 
-    useEffect(() => {
-        loadCurrentUser();
-        loadTicket();
-        loadHistory();
-        loadComments();
-    }, [ticketId]);
+ useEffect(() => {
+    loadCurrentUser();
+    loadTicket();
+    loadHistory();
+    loadComments();
+    loadAttachments();
+}, [ticketId]);
 
     /*
     |--------------------------------------------------------------------------
@@ -1643,86 +1886,263 @@ function TicketDetails({ user, onLogout }) {
 
                         </section>
 
-                        {/* =================================================
-                            SYSTEM ERROR IMAGE
-                        ================================================= */}
 
-                        <section className="ticket-section">
 
-                            <h3>
-                                System Error Picture
-                            </h3>
+{/* =================================================
+    TICKET ATTACHMENTS
+================================================= */}
 
-                            {ticket.system_error_image ? (
+<section className="ticket-section">
 
-                                <div className="system-error-image-container">
+    <div className="attachments-header">
 
-                                    <img
-                                        src={getImageUrl(
-                                            ticket.system_error_image
-                                        )}
-                                        alt="System Error"
-                                        className="system-error-image"
-                                    />
+        <div>
+            <h3>
+                Attachments
+            </h3>
 
-                                    <div
-                                        style={{
-                                            marginTop:
-                                                '10px',
-                                        }}
-                                    >
-                                        <a
-                                            href={getImageUrl(
-                                                ticket.system_error_image
-                                            )}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="btn-secondary"
-                                        >
-                                            Open Full Image
-                                        </a>
-                                    </div>
+            <p className="attachments-subtitle">
+                Upload screenshots, documents, error photos,
+                and other files related to this ticket.
+            </p>
+        </div>
 
-                                </div>
+    </div>
 
-                            ) : (
 
-                                <div className="empty-state">
-                                    No system error picture uploaded.
-                                </div>
+    {/* UPLOAD FORM */}
+    <form
+        onSubmit={handleUploadAttachments}
+        className="attachments-upload-form"
+    >
 
+        <div className="attachment-input-wrapper">
+
+            <label
+                htmlFor="ticket-attachments"
+                className="attachment-file-label"
+            >
+                + Choose Files
+            </label>
+
+            <input
+                id="ticket-attachments"
+                type="file"
+                multiple
+                onChange={(e) => {
+                    setSelectedFiles(
+                        Array.from(e.target.files || [])
+                    );
+                }}
+                accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx"
+            />
+
+        </div>
+
+
+        {/* SELECTED FILES */}
+        {selectedFiles.length > 0 && (
+
+            <div className="selected-files">
+
+                <strong>
+                    Selected Files:
+                </strong>
+
+                {selectedFiles.map((file, index) => (
+
+                    <div
+                        key={index}
+                        className="selected-file"
+                    >
+
+                        <span>
+                            📎 {file.name}
+                        </span>
+
+                        <span>
+                            {formatFileSize(file.size)}
+                        </span>
+
+                    </div>
+
+                ))}
+
+            </div>
+
+        )}
+
+
+        {/* UPLOAD INFO */}
+        <div className="attachment-upload-info">
+
+            <span>
+                Maximum 5 files
+            </span>
+
+            <span>
+                Maximum 10 MB per file
+            </span>
+
+        </div>
+
+
+        {/* UPLOAD BUTTON */}
+        <button
+            type="submit"
+            className="btn-primary attachment-upload-button"
+            disabled={
+                uploadingAttachments ||
+                selectedFiles.length === 0
+            }
+        >
+
+            {uploadingAttachments
+                ? 'Uploading...'
+                : 'Upload Attachments'}
+
+        </button>
+
+    </form>
+
+
+    {/* =================================================
+        ATTACHMENTS LIST
+    ================================================= */}
+
+    <div className="attachments-list">
+
+        {attachmentsLoading ? (
+
+            <div className="loading-state">
+                Loading attachments...
+            </div>
+
+        ) : attachments.length === 0 ? (
+
+            <div className="empty-state">
+                No attachments uploaded yet.
+            </div>
+
+        ) : (
+
+            attachments.map((attachment) => (
+
+                <div
+                    key={attachment.id}
+                    className="attachment-item"
+                >
+
+                    {/* ICON / IMAGE */}
+                    <div className="attachment-icon">
+
+                        {attachment.mime_type &&
+                        attachment.mime_type.startsWith(
+                            'image/'
+                        ) ? (
+                            <img
+                                src={`/storage/${attachment.file_path}`}
+                                alt={
+                                    attachment.file_name
+                                }
+                                style={{
+                                    width: '70px',
+                                    height: '70px',
+                                    objectFit: 'cover',
+                                    borderRadius: '6px',
+                                    border: '1px solid #ddd',
+                                }}
+                            />
+                        ) : (
+                            '📎'
+                        )}
+
+                    </div>
+
+
+                    {/* FILE INFORMATION */}
+                    <div className="attachment-info">
+
+                        <a
+                            href={`/storage/${attachment.file_path}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="attachment-name"
+                        >
+                            {attachment.file_name}
+                        </a>
+
+                        <div className="attachment-meta">
+
+                            {formatFileSize(
+                                attachment.file_size
                             )}
 
-                            {currentUser?.role ===
-                                'admin' && (
+                            {' • '}
 
-                                <div
-                                    style={{
-                                        marginTop:
-                                            '15px',
-                                    }}
-                                >
+                            Uploaded by{' '}
 
-                                    <label>
-                                        Upload New System Error Picture
-                                    </label>
+                            <strong>
+                                {attachment.user?.name ||
+                                    'User'}
+                            </strong>
 
-                                    <input
-                                        type="file"
-                                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                                        onChange={(e) =>
-                                            setSystemErrorImage(
-                                                e.target.files[0] ||
-                                                    null
-                                            )
-                                        }
-                                    />
+                            {' • '}
 
-                                </div>
+                            {attachment.created_at
+                                ? new Date(
+                                    attachment.created_at
+                                ).toLocaleString()
+                                : ''}
 
-                            )}
+                        </div>
 
-                        </section>
+                    </div>
+
+
+                    {/* ACTIONS */}
+                    <div className="attachment-actions">
+
+                        <a
+                            href={`/storage/${attachment.file_path}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="attachment-view-button"
+                        >
+                            View
+                        </a>
+
+
+                        {(currentUser?.role === 'admin' ||
+                            Number(attachment.user_id) ===
+                                Number(currentUser?.id)) && (
+
+                            <button
+                                type="button"
+                                className="attachment-delete-button"
+                                onClick={() =>
+                                    handleDeleteAttachment(
+                                        attachment.id
+                                    )
+                                }
+                            >
+                                Delete
+                            </button>
+
+                        )}
+
+                    </div>
+
+                </div>
+
+            ))
+
+        )}
+
+    </div>
+
+</section>
+
 
                         {/* =================================================
                             REMOTE SUPPORT

@@ -253,39 +253,61 @@ public function rejectUser(Request $request, $id)
 
 public function register(Request $request)
 {
-    $validated = $request->validate([
-        'name' => 'required|string|max:255',
+    
+$validated = $request->validate([
 
-        'email' => [
-            'required',
-            'email',
-            'max:255',
-            'unique:users,email',
-        ],
+    'name' => 'required|string|max:255',
 
-        'contact_number' => 'required|string|max:30',
+    'email' => [
+        'required',
+        'email',
+        'max:255',
+        'unique:users,email',
+    ],
 
-        'position' => 'required|string|max:255',
+    // CONTACT NUMBER: exactly 11 digits
+    'contact_number' => [
+        'required',
+        'digits:11',
+    ],
 
-        'department_id' => [
-            'required',
-            'exists:departments,id',
-        ],
+    'position' => 'required|string|max:255',
 
-        'facility_id' => [
-            'required',
-            'exists:facilities,id',
-        ],
+    'department_id' => [
+        'required',
+        'exists:departments,id',
+    ],
 
-        'password' => [
-            'required',
-            'string',
-            'min:8',
-            'confirmed',
-        ],
+    'facility_id' => [
+        'required',
+        'exists:facilities,id',
+    ],
 
-        
-    ]);
+    // PASSWORD REQUIREMENTS
+    'password' => [
+        'required',
+        'string',
+        'min:8',
+        'regex:/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).+$/',
+        'confirmed',
+    ],
+
+], [
+
+    'contact_number.digits' =>
+        'Contact number must contain exactly 11 digits.',
+
+    'password.min' =>
+        'Password must be at least 8 characters.',
+
+    'password.regex' =>
+        'Password must contain at least one uppercase letter, one lowercase letter, and one number.',
+
+    'password.confirmed' =>
+        'Password and Confirm Password do not match.',
+
+]);
+
 
     
 

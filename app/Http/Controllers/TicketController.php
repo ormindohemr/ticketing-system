@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use App\Models\TicketAttachment;
 
 class TicketController extends Controller
 {
@@ -40,114 +41,113 @@ class TicketController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function store(Request $request)
-    {
-        $validated = $request->validate([
-            'email' => 'required|email|max:255',
+public function store(Request $request)
+{
+    // VALIDATION
+    $validated = $request->validate([
+        'email' => 'required|email|max:255',
+        'fullname' => 'required|string|max:255',
+        'facility_id' => 'required|exists:facilities,id',
+        'title' => 'required|string|max:255',
+        'description' => 'required|string',
+        'category_id' => 'nullable|exists:categories,id',
+        'department_id' => 'nullable|exists:departments,id',
+        'priority' => 'required|string|max:255',
+        'remote_access' => 'nullable|string|max:1000',
 
-            'fullname' => 'required|string|max:255',
+        // Existing system error image
+        'system_error_image' =>
+            'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
 
-            'facility_id' => 'required|exists:facilities,id',
+        // MULTIPLE ATTACHMENTS
+        'attachments' => 'nullable|array|max:5',
+        'attachments.*' =>
+            'file|mimes:jpg,jpeg,png,webp,pdf,doc,docx|max:10240',
+    ]);
 
-            'title' => 'required|string|max:255',
+    $user = Auth::user();
 
-            'description' => 'required|string',
-
-            'category_id' => 'nullable|exists:categories,id',
-
-            'department_id' => 'nullable|exists:departments,id',
-
-            'priority' => 'required|string|max:255',
-
-            'remote_access' => 'nullable|string|max:1000',
-
-            'system_error_image' =>
-                'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-        ]);
-
-        $user = Auth::user();
-
-        if (!$user) {
-            return response()->json([
-                'message' => 'You must be logged in to create a ticket.'
-            ], 401);
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | UPLOAD SYSTEM ERROR IMAGE
-        |--------------------------------------------------------------------------
-        */
-
-        $imagePath = null;
-
-        if ($request->hasFile('system_error_image')) {
-
-            $imagePath = $request
-                ->file('system_error_image')
-                ->store('tickets/errors', 'public');
-
-        }
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | CREATE TICKET
-        |--------------------------------------------------------------------------
-        */
-
-        $ticket = Ticket::create([
-
-            'title' => $validated['title'],
-
-            'description' => $validated['description'],
-
-            'priority' => $validated['priority'],
-
-            'status' => 'open',
-
-            'user_id' => $user->id,
-
-            'email' => $validated['email'],
-
-            'fullname' => $validated['fullname'],
-
-            'facility_id' => $validated['facility_id'],
-
-            'category_id' =>
-                $validated['category_id'] ?? null,
-
-            'department_id' =>
-                $validated['department_id'] ?? null,
-
-            'remote_access' =>
-                $validated['remote_access'] ?? null,
-
-            'system_error_image' =>
-                $imagePath,
-
-            'assigned_to' => null,
-        ]);
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | RESPONSE
-        |--------------------------------------------------------------------------
-        */
-
+    if (!$user) {
         return response()->json([
-            'message' => 'Ticket created successfully.',
-            'ticket' => $ticket,
-        ], 201);
+            'message' => 'You must be logged in to create a ticket.'
+        ], 401);
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | UPLOAD SYSTEM ERROR IMAGE
+    |--------------------------------------------------------------------------
+    */
+
+    $imagePath = null;
+
+    if ($request->hasFile('system_error_image')) {
+        $imagePath = $request->file('system_error_image')
+            ->store('tickets/errors', 'public');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CREATE TICKET
+    |--------------------------------------------------------------------------
+    */
+
+    $ticket = Ticket::create([
+        'title' => $validated['title'],
+        'description' => $validated['description'],
+        'priority' => $validated['priority'],
+        'status' => 'open',
+        'user_id' => $user->id,
+        'email' => $validated['email'],
+        'fullname' => $validated['fullname'],
+        'facility_id' => $validated['facility_id'],
+        'category_id' => $validated['category_id'] ?? null,
+        'department_id' => $validated['department_id'] ?? null,
+        'remote_access' => $validated['remote_access'] ?? null,
+        'system_error_image' => $imagePath,
+        'assigned_to' => null,
+    ]);
+
+    /*
+    |--------------------------------------------------------------------------
+    | UPLOAD MULTIPLE ATTACHMENTS
+    |--------------------------------------------------------------------------
+    */
+
+    if ($request->hasFile('attachments')) {
+
+        foreach ($request->file('attachments') as $file) {
+
+            $path = $file->store('tickets/attachments', 'public');
+
+            TicketAttachment::create([
+    'ticket_id' => $ticket->id,
+    'user_id' => $user->id,
+    'file_name' => $file->getClientOriginalName(),
+    'file_path' => $path,
+    'file_size' => $file->getSize(),
+]);
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RESPONSE
+    |--------------------------------------------------------------------------
+    */
+
+    return response()->json([
+        'message' => 'Ticket created successfully.',
+        'ticket' => $ticket,
+    ], 201);
+}
 
     /*
     |--------------------------------------------------------------------------
     | SHOW TICKET
     |--------------------------------------------------------------------------
     */
+
 
 public function show($id)
 {
@@ -174,8 +174,12 @@ public function show($id)
         ], 404);
     }
 
+    // Admin can view all tickets.
+    // Regular users can view tickets they created
+    // or tickets assigned to them.
     if (
         $user->role !== 'admin' &&
+        (int) $ticket->user_id !== (int) $user->id &&
         (int) $ticket->assigned_to !== (int) $user->id
     ) {
         return response()->json([
@@ -185,6 +189,7 @@ public function show($id)
 
     return response()->json($ticket);
 }
+
 
 
     /*
@@ -287,7 +292,14 @@ public function update(Request $request, $id)
             'image',
             'mimes:jpg,jpeg,png,webp',
             'max:5120',
+
         ],
+
+                    // Multiple attachments
+            'attachments' => 'nullable|array|max:5',
+
+'attachments.*' =>
+    'file|mimes:jpg,jpeg,png,webp,pdf,doc,docx|max:10240',
 
         'assigned_to' => [
             'nullable',
@@ -375,6 +387,34 @@ public function update(Request $request, $id)
     | Upload new system error image
     |--------------------------------------------------------------------------
     */
+
+
+    /*
+|--------------------------------------------------------------------------
+| Upload new attachments
+|--------------------------------------------------------------------------
+*/
+
+if ($request->hasFile('attachments')) {
+
+    foreach ($request->file('attachments') as $file) {
+
+        $path = $file->store(
+            'tickets/attachments',
+            'public'
+        );
+
+        TicketAttachment::create([
+            'ticket_id' => $ticket->id,
+            'user_id' => $user->id,
+            'file_name' => $file->getClientOriginalName(),
+            'file_path' => $path,
+            'file_size' => $file->getSize(),
+        ]);
+    }
+}
+
+
     if ($request->hasFile('system_error_image')) {
 
         $imagePath = $request->file(

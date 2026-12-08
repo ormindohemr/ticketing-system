@@ -21,7 +21,8 @@ function EditTicket() {
     const [assignedTo, setAssignedTo] = useState('');
 
     const [remoteAccess, setRemoteAccess] = useState('');
-    const [systemErrorImage, setSystemErrorImage] = useState(null);
+    const [attachments, setAttachments] = useState([]);
+    const [selectedAttachments, setSelectedAttachments] = useState([]);
 
     // Dropdown data
     const [users, setUsers] = useState([]);
@@ -177,6 +178,28 @@ function EditTicket() {
                 }) => {
                     setTicket(ticket);
 
+                    // Load existing attachments
+fetch(`/tickets/${ticketId}/attachments`, {
+    headers: {
+        Accept: 'application/json',
+    },
+    credentials: 'same-origin',
+})
+    .then(async (response) => {
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.message || 'Unable to load attachments.'
+            );
+        }
+
+        setAttachments(Array.isArray(data) ? data : []);
+    })
+    .catch((error) => {
+        console.error('Attachment loading error:', error);
+    });
+
                     // Requester information
                     setEmail(ticket.email || '');
                     setFullname(ticket.fullname || '');
@@ -261,7 +284,7 @@ function EditTicket() {
         const file = event.target.files[0];
 
         if (!file) {
-            setSystemErrorImage(null);
+            setSelectedAttachments([]);
             return;
         }
 
@@ -278,7 +301,7 @@ function EditTicket() {
             );
 
             event.target.value = '';
-            setSystemErrorImage(null);
+            setSelectedAttachments([]);
 
             return;
         }
@@ -289,7 +312,7 @@ function EditTicket() {
             );
 
             event.target.value = '';
-            setSystemErrorImage(null);
+            setSelectedAttachments([]);
 
             return;
         }
@@ -298,6 +321,42 @@ function EditTicket() {
         setSystemErrorImage(file);
     };
 
+
+    const handleAttachmentsChange = (event) => {
+    const files = Array.from(event.target.files || []);
+
+    const allowedTypes = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ];
+
+    if (files.length > 5) {
+        setError('You can upload a maximum of 5 files at a time.');
+        event.target.value = '';
+        return;
+    }
+
+    const invalidFile = files.find(
+        (file) =>
+            !allowedTypes.includes(file.type) ||
+            file.size > 10 * 1024 * 1024
+    );
+
+    if (invalidFile) {
+        setError(
+            'Invalid file. Use JPG, PNG, WEBP, PDF, DOC, or DOCX. Maximum 10MB per file.'
+        );
+        event.target.value = '';
+        return;
+    }
+
+    setError('');
+    setSelectedAttachments(files);
+};
     /*
     |--------------------------------------------------------------------------
     | Submit
@@ -368,12 +427,10 @@ function EditTicket() {
             | New system error image
             |--------------------------------------------------------------------------
             */
-            if (systemErrorImage) {
-                formData.append(
-                    'system_error_image',
-                    systemErrorImage
-                );
-            }
+// Upload new attachments
+selectedAttachments.forEach((file) => {
+    formData.append('attachments[]', file);
+});
 
             /*
             |--------------------------------------------------------------------------
@@ -456,7 +513,7 @@ const response = await fetch(
                 data.ticket.remote_access || ''
             );
 
-            setSystemErrorImage(null);
+            setSelectedAttachments([]);
 
             setSuccess(
                 'Ticket updated successfully.'
@@ -1035,53 +1092,79 @@ const response = await fetch(
 
                         </div>
 
-                        {/* =================================================
-                            SYSTEM ERROR IMAGE
-                        ================================================= */}
-                        <div className="edit-section">
 
-                            <h3>
-                                System Error Picture
-                            </h3>
+{/* =================================================
+    ATTACHMENTS
+================================================= */}
+<div className="edit-section">
 
-                            {ticket.system_error_image && (
-                                <div className="current-image-box">
+    <h3>Attachments</h3>
 
-                                    <p>
-                                        Current image:
-                                    </p>
+    {/* Old system error image, if any */}
+    {ticket.system_error_image && (
+        <div className="current-image-box">
+            <p>Previous system error image:</p>
 
-                                    <img
-                                        src={`/storage/${ticket.system_error_image}`}
-                                        alt="Current System Error"
-                                        className="edit-system-error-image"
-                                    />
+            <img
+                src={`/storage/${ticket.system_error_image}`}
+                alt="Previous System Error"
+                className="edit-system-error-image"
+            />
+        </div>
+    )}
 
-                                </div>
-                            )}
+    {/* Existing attachments */}
+    {attachments.length > 0 && (
+        <div className="current-image-box">
+            <p>Existing Attachments:</p>
 
-                            <div className="edit-ticket-field">
+            {attachments.map((attachment) => (
+                <div key={attachment.id}>
+                    <a
+                        href={`/storage/${attachment.file_path}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        {attachment.file_name}
+                    </a>
+                </div>
+            ))}
+        </div>
+    )}
 
-                                <label>
-                                    Upload New Picture
-                                </label>
+    {/* Upload new attachments */}
+    <div className="edit-ticket-field">
 
-                                <input
-                                    type="file"
-                                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                                    onChange={
-                                        handleImageChange
-                                    }
-                                />
+        <label>Upload New Pictures / Files</label>
 
-                                <small>
-                                    JPG, JPEG, PNG, or WEBP.
-                                    Maximum 5MB.
-                                </small>
+        <input
+            type="file"
+            multiple
+            accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx"
+            onChange={handleAttachmentsChange}
+        />
 
-                            </div>
+        <small>
+            JPG, PNG, WEBP, PDF, DOC, DOCX.
+            Maximum 5 files at a time, 10MB each.
+        </small>
 
-                        </div>
+        {selectedAttachments.length > 0 && (
+            <div className="selected-files">
+                <p>Selected files:</p>
+
+                {selectedAttachments.map((file, index) => (
+                    <div key={index}>
+                        {file.name}
+                    </div>
+                ))}
+            </div>
+        )}
+
+    </div>
+
+</div>
+
 
                         {/* =================================================
                             REMOTE SUPPORT

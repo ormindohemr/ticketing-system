@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Facility;
 use App\Models\TicketHistory;
 use App\Models\TicketComment;
+use App\Models\TicketAttachment;
 
 
 class Ticket extends Model
@@ -71,6 +72,10 @@ public function comments()
 public function facility()
 {
     return $this->belongsTo(Facility::class);
+}
+public function attachments()
+{
+    return $this->hasMany(TicketAttachment::class);
 }
 
 }

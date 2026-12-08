@@ -12,11 +12,14 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Models\Category;
 use App\Models\Department;
+use App\Http\Controllers\AnalyticsExportController;
 
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 use App\Models\Facility;
+
+use App\Http\Controllers\TicketAttachmentController;
 
 
 
@@ -76,10 +79,14 @@ Route::get('/dashboard/stats', function () {
 
     $query = Ticket::query();
 
-    // Regular users only see tickets assigned to them
-    if ($user->role === 'user') {
-        $query->where('assigned_to', $user->id);
-    }
+// Regular users can see tickets they created
+// OR tickets assigned to them.
+if ($user->role === 'user') {
+    $query->where(function ($q) use ($user) {
+        $q->where('user_id', $user->id)
+          ->orWhere('assigned_to', $user->id);
+    });
+}
 
     return response()->json([
 
@@ -915,12 +922,15 @@ Route::get('/my-tickets', function () {
     } else {
 
         $tickets = Ticket::with([
-            'category',
-            'department'
-        ])
-            ->where('assigned_to', $user->id)
-            ->latest()
-            ->get();
+    'category',
+    'department'
+])
+    ->where(function ($q) use ($user) {
+        $q->where('user_id', $user->id)
+          ->orWhere('assigned_to', $user->id);
+    })
+    ->latest()
+    ->get();
 
     }
 
@@ -1254,14 +1264,15 @@ Route::get('/api/tickets/{ticketId}/history', function ($ticketId) {
     }
 
     // Regular user can only view assigned ticket history
-    elseif (
-        $user->role === 'user' &&
-        (int) $ticket->assigned_to !== (int) $user->id
-    ) {
-        return response()->json([
-            'message' => 'Access denied.'
-        ], 403);
-    }
+elseif (
+    $user->role === 'user' &&
+    (int) $ticket->user_id !== (int) $user->id &&
+    (int) $ticket->assigned_to !== (int) $user->id
+) {
+    return response()->json([
+        'message' => 'Access denied.'
+    ], 403);
+}
 
     $history = \App\Models\TicketHistory::with('user')
         ->where('ticket_id', $ticketId)
@@ -1293,10 +1304,14 @@ Route::get('/dashboard/analytics', function () {
 
     $query = Ticket::query();
 
-    // Regular users only see their assigned tickets
-    if ($user->role === 'user') {
-        $query->where('assigned_to', $user->id);
-    }
+// Regular users can see tickets they created
+// OR tickets assigned to them.
+if ($user->role === 'user') {
+    $query->where(function ($q) use ($user) {
+        $q->where('user_id', $user->id)
+          ->orWhere('assigned_to', $user->id);
+    });
+}
 
     // ------------------------------------------------------
     // STATUS
@@ -1483,6 +1498,235 @@ Route::get('/register/departments', function () {
         Department::orderBy('name')->get()
     );
 });
+
+Route::get('/tickets/{ticketId}/attachments', [
+    TicketAttachmentController::class,
+    'index'
+]);
+
+Route::post('/tickets/{ticketId}/attachments', [
+    TicketAttachmentController::class,
+    'store'
+]);
+
+Route::delete('/attachments/{id}', [
+    TicketAttachmentController::class,
+    'destroy'
+]);
+
+
+// ==========================================================
+// ADVANCED ANALYTICS DATA - ADMIN ONLY
+// ==========================================================
+
+Route::get('/analytics/data', function (Request $request) {
+
+    $user = Auth::user();
+
+    if (!$user) {
+        return response()->json([
+            'message' => 'Unauthenticated.'
+        ], 401);
+    }
+
+    if ($user->role !== 'admin') {
+        return response()->json([
+            'message' => 'Admin access only.'
+        ], 403);
+    }
+
+    // Default date range: last 12 months
+    $defaultStart = Carbon::today()
+        ->subMonths(11)
+        ->startOfMonth()
+        ->toDateString();
+
+    $defaultEnd = Carbon::today()->toDateString();
+
+    $validated = $request->validate([
+        'start_date' => 'nullable|date',
+        'end_date' => 'nullable|date|after_or_equal:start_date',
+    ]);
+
+    $startDate = $validated['start_date'] ?? $defaultStart;
+    $endDate = $validated['end_date'] ?? $defaultEnd;
+
+    $start = Carbon::parse($startDate)->startOfDay();
+    $end = Carbon::parse($endDate)->endOfDay();
+
+    // Base ticket query
+
+$baseQuery = Ticket::query()
+    ->whereBetween('tickets.created_at', [$start, $end]);
+
+
+    // ------------------------------------------------------
+    // SUMMARY
+    // ------------------------------------------------------
+
+    $summary = [
+        'total' => (clone $baseQuery)->count(),
+
+        'open' => (clone $baseQuery)
+            ->where('status', 'open')
+            ->count(),
+
+        'pending' => (clone $baseQuery)
+            ->where('status', 'pending')
+            ->count(),
+
+        'in_progress' => (clone $baseQuery)
+            ->where('status', 'in_progress')
+            ->count(),
+
+        'resolved' => (clone $baseQuery)
+            ->where('status', 'resolved')
+            ->count(),
+
+        'closed' => (clone $baseQuery)
+            ->where('status', 'closed')
+            ->count(),
+    ];
+
+    // ------------------------------------------------------
+    // MONTHLY TICKET TREND
+    // ------------------------------------------------------
+
+    $monthlyTrend = (clone $baseQuery)
+        ->selectRaw("
+            DATE_FORMAT(created_at, '%Y-%m') as month,
+            DATE_FORMAT(created_at, '%b %Y') as label,
+            COUNT(*) as total
+        ")
+        ->groupBy('month', 'label')
+        ->orderBy('month')
+        ->get();
+
+    // ------------------------------------------------------
+    // TICKETS BY FACILITY
+    // ------------------------------------------------------
+
+    $facilities = (clone $baseQuery)
+        ->leftJoin(
+            'facilities',
+            'tickets.facility_id',
+            '=',
+            'facilities.id'
+        )
+        ->selectRaw("
+            COALESCE(facilities.name, 'Unknown Facility') as name,
+            COUNT(tickets.id) as total
+        ")
+        ->groupBy('facilities.id', 'facilities.name')
+        ->orderByDesc('total')
+        ->get();
+
+    // ------------------------------------------------------
+    // STAFF PERFORMANCE
+    // Based on currently assigned staff
+    // ------------------------------------------------------
+
+    $staffPerformance = (clone $baseQuery)
+        ->whereNotNull('tickets.assigned_to')
+        ->join(
+            'users',
+            'tickets.assigned_to',
+            '=',
+            'users.id'
+        )
+        ->selectRaw("
+            users.id as user_id,
+            users.name as staff_name,
+            COUNT(tickets.id) as total_assigned,
+            SUM(
+                CASE
+                    WHEN tickets.status = 'resolved'
+                    THEN 1
+                    ELSE 0
+                END
+            ) as total_resolved
+        ")
+        ->groupBy('users.id', 'users.name')
+        ->orderByDesc('total_resolved')
+        ->get();
+
+    // ------------------------------------------------------
+    // AVERAGE RESOLUTION TIME
+    // Uses recorded TicketHistory status changes.
+    // ------------------------------------------------------
+
+    $resolutionEvents = DB::table('ticket_histories')
+        ->select(
+            'ticket_id',
+            DB::raw('MIN(created_at) as resolved_at')
+        )
+        ->where('action', 'status_changed')
+        ->where('description', 'LIKE', '% to resolved.%')
+        ->groupBy('ticket_id');
+
+    $averageSeconds = DB::table('tickets')
+        ->joinSub(
+            $resolutionEvents,
+            'resolution_events',
+            function ($join) {
+                $join->on(
+                    'tickets.id',
+                    '=',
+                    'resolution_events.ticket_id'
+                );
+            }
+        )
+        ->whereBetween('tickets.created_at', [$start, $end])
+        ->whereRaw(
+            'resolution_events.resolved_at >= tickets.created_at'
+        )
+        ->avg(
+            DB::raw(
+                'TIMESTAMPDIFF(
+                    SECOND,
+                    tickets.created_at,
+                    resolution_events.resolved_at
+                )'
+            )
+        );
+
+    $averageResolutionHours = $averageSeconds !== null
+        ? round($averageSeconds / 3600, 2)
+        : null;
+
+    return response()->json([
+        'filters' => [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ],
+
+        'summary' => $summary,
+
+        'monthly_trend' => $monthlyTrend,
+
+        'facilities' => $facilities,
+
+        'staff_performance' => $staffPerformance,
+
+        'average_resolution_hours' => $averageResolutionHours,
+    ]);
+
+});
+
+
+// ==========================================================
+// ANALYTICS EXPORTS - ADMIN ONLY
+// ==========================================================
+
+Route::get('/analytics/export/pdf', [
+    AnalyticsExportController::class,
+    'pdf'
+]);
+
+Route::get('/analytics/export/excel', [
+    AnalyticsExportController::class,
+    'excel'
+]);
 
 // ==================================================
 // FRONTEND FALLBACK

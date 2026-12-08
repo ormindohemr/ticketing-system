@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
 function CreateTicket() {
-
     // ==================================================
     // CURRENT USER
     // ==================================================
@@ -21,7 +20,12 @@ function CreateTicket() {
     const [departmentId, setDepartmentId] = useState('');
     const [priority, setPriority] = useState('low');
     const [remoteAccess, setRemoteAccess] = useState('');
+
+    // System error picture
     const [systemErrorImage, setSystemErrorImage] = useState(null);
+
+    // Multiple attachments
+    const [attachments, setAttachments] = useState([]);
 
     // ==================================================
     // DATA
@@ -37,18 +41,15 @@ function CreateTicket() {
 
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
-
-    const [showSuccessModal, setShowSuccessModal] = useState(false);
-    const [savedTicketId, setSavedTicketId] = useState(null);
 
     // ==================================================
     // LOAD CURRENT USER
     // ==================================================
 
     useEffect(() => {
-
         fetch('/user', {
             method: 'GET',
             headers: {
@@ -57,7 +58,6 @@ function CreateTicket() {
             credentials: 'same-origin',
         })
             .then(async (response) => {
-
                 const data = await response.json();
 
                 if (!response.ok) {
@@ -69,23 +69,23 @@ function CreateTicket() {
                 return data;
             })
             .then((data) => {
-
                 setCurrentUser(data);
 
                 // Auto-fill user information
                 setEmail(data.email || '');
                 setFullname(data.name || '');
-
             })
             .catch((error) => {
-
                 console.error(
                     'Failed to load current user:',
                     error
                 );
 
+                setError(
+                    error.message ||
+                        'Unable to load current user.'
+                );
             });
-
     }, []);
 
     // ==================================================
@@ -93,7 +93,6 @@ function CreateTicket() {
     // ==================================================
 
     useEffect(() => {
-
         fetch('/facilities', {
             method: 'GET',
             headers: {
@@ -102,36 +101,28 @@ function CreateTicket() {
             credentials: 'same-origin',
         })
             .then(async (response) => {
-
                 const data = await response.json();
 
                 if (!response.ok) {
                     throw new Error(
                         data.message ||
-                        'Unable to load facilities.'
+                            'Unable to load facilities.'
                     );
                 }
 
                 return data;
             })
             .then((data) => {
-
                 setFacilities(
-                    Array.isArray(data)
-                        ? data
-                        : []
+                    Array.isArray(data) ? data : []
                 );
-
             })
             .catch((error) => {
-
                 console.error(
                     'Failed to load facilities:',
                     error
                 );
-
             });
-
     }, []);
 
     // ==================================================
@@ -139,7 +130,6 @@ function CreateTicket() {
     // ==================================================
 
     useEffect(() => {
-
         fetch('/categories', {
             method: 'GET',
             headers: {
@@ -148,36 +138,28 @@ function CreateTicket() {
             credentials: 'same-origin',
         })
             .then(async (response) => {
-
                 const data = await response.json();
 
                 if (!response.ok) {
                     throw new Error(
                         data.message ||
-                        'Unable to load categories.'
+                            'Unable to load categories.'
                     );
                 }
 
                 return data;
             })
             .then((data) => {
-
                 setCategories(
-                    Array.isArray(data)
-                        ? data
-                        : []
+                    Array.isArray(data) ? data : []
                 );
-
             })
             .catch((error) => {
-
                 console.error(
                     'Failed to load categories:',
                     error
                 );
-
             });
-
     }, []);
 
     // ==================================================
@@ -185,7 +167,6 @@ function CreateTicket() {
     // ==================================================
 
     useEffect(() => {
-
         fetch('/departments', {
             method: 'GET',
             headers: {
@@ -194,70 +175,55 @@ function CreateTicket() {
             credentials: 'same-origin',
         })
             .then(async (response) => {
-
                 const data = await response.json();
 
                 if (!response.ok) {
                     throw new Error(
                         data.message ||
-                        'Unable to load departments.'
+                            'Unable to load departments.'
                     );
                 }
 
                 return data;
             })
             .then((data) => {
-
                 setDepartments(
-                    Array.isArray(data)
-                        ? data
-                        : []
+                    Array.isArray(data) ? data : []
                 );
-
             })
             .catch((error) => {
-
                 console.error(
                     'Failed to load departments:',
                     error
                 );
-
             })
             .finally(() => {
-
                 setLoading(false);
-
             });
-
     }, []);
 
     // ==================================================
-    // IMAGE CHANGE
+    // SYSTEM ERROR IMAGE
     // ==================================================
 
     const handleImageChange = (event) => {
-
         const file = event.target.files[0];
 
         setError('');
         setMessage('');
 
         if (!file) {
-
             setSystemErrorImage(null);
-
             return;
         }
 
         // Maximum 5 MB
         if (file.size > 5 * 1024 * 1024) {
-
             setError(
                 'System error picture must not exceed 5 MB.'
             );
 
             event.target.value = '';
-
             setSystemErrorImage(null);
 
             return;
@@ -270,20 +236,121 @@ function CreateTicket() {
         ];
 
         if (!allowedTypes.includes(file.type)) {
-
             setError(
                 'Only JPG, JPEG, PNG, and WEBP images are allowed.'
             );
 
             event.target.value = '';
-
             setSystemErrorImage(null);
 
             return;
         }
 
         setSystemErrorImage(file);
+    };
 
+    // ==================================================
+    // MULTIPLE ATTACHMENTS
+    // ==================================================
+
+    const handleAttachmentsChange = (event) => {
+        setError('');
+        setMessage('');
+
+        const files = Array.from(
+            event.target.files || []
+        );
+
+        // Maximum 5 files
+        if (files.length > 5) {
+            setError(
+                'You can upload a maximum of 5 attachments.'
+            );
+
+            event.target.value = '';
+            setAttachments([]);
+
+            return;
+        }
+
+        const allowedTypes = [
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ];
+
+        for (const file of files) {
+            // File type validation
+            if (!allowedTypes.includes(file.type)) {
+                setError(
+                    `Invalid file type: ${file.name}. ` +
+                        'Allowed: JPG, JPEG, PNG, WEBP, PDF, DOC, DOCX.'
+                );
+
+                event.target.value = '';
+                setAttachments([]);
+
+                return;
+            }
+
+            // Maximum 10 MB per file
+            if (file.size > 10 * 1024 * 1024) {
+                setError(
+                    `File "${file.name}" is too large. ` +
+                        'Maximum size is 10 MB per file.'
+                );
+
+                event.target.value = '';
+                setAttachments([]);
+
+                return;
+            }
+        }
+
+        setAttachments(files);
+    };
+
+    // ==================================================
+    // REMOVE SELECTED ATTACHMENT
+    // ==================================================
+
+    const removeAttachment = (index) => {
+        const updatedFiles = attachments.filter(
+            (_, fileIndex) => fileIndex !== index
+        );
+
+        setAttachments(updatedFiles);
+
+        const input = document.getElementById(
+            'ticket-attachments'
+        );
+
+        if (input && updatedFiles.length === 0) {
+            input.value = '';
+        }
+    };
+
+    // ==================================================
+    // FORMAT FILE SIZE
+    // ==================================================
+
+    const formatFileSize = (bytes) => {
+        if (!bytes) {
+            return '0 KB';
+        }
+
+        const mb = bytes / (1024 * 1024);
+
+        if (mb >= 1) {
+            return `${mb.toFixed(2)} MB`;
+        }
+
+        const kb = bytes / 1024;
+
+        return `${kb.toFixed(1)} KB`;
     };
 
     // ==================================================
@@ -291,53 +358,48 @@ function CreateTicket() {
     // ==================================================
 
     const handleSubmit = async (event) => {
-
         event.preventDefault();
 
         setMessage('');
         setError('');
 
-        // Basic frontend validation
+        // ==================================================
+        // BASIC VALIDATION
+        // ==================================================
+
         if (!email.trim()) {
-
             setError('Email is required.');
-
             return;
         }
 
         if (!fullname.trim()) {
-
             setError('Full name is required.');
-
             return;
         }
 
         if (!facilityId) {
-
             setError('Please select a facility.');
-
             return;
         }
 
         if (!title.trim()) {
-
             setError('Ticket title is required.');
-
             return;
         }
 
         if (!description.trim()) {
-
             setError('Ticket description is required.');
-
             return;
         }
 
         setSubmitting(true);
 
         try {
-
             const formData = new FormData();
+
+            // ==================================================
+            // REQUIRED DATA
+            // ==================================================
 
             formData.append(
                 'email',
@@ -369,43 +431,46 @@ function CreateTicket() {
                 priority
             );
 
-            // Optional
-            if (categoryId) {
+            // ==================================================
+            // OPTIONAL DATA
+            // ==================================================
 
+            if (categoryId) {
                 formData.append(
                     'category_id',
                     categoryId
                 );
-
             }
 
             if (departmentId) {
-
                 formData.append(
                     'department_id',
                     departmentId
                 );
-
             }
 
             if (remoteAccess.trim()) {
-
                 formData.append(
                     'remote_access',
                     remoteAccess.trim()
                 );
-
             }
 
-            // Optional image
-            if (systemErrorImage) {
 
+            // ==================================================
+            // MULTIPLE ATTACHMENTS
+            // ==================================================
+
+            attachments.forEach((file) => {
                 formData.append(
-                    'system_error_image',
-                    systemErrorImage
+                    'attachments[]',
+                    file
                 );
+            });
 
-            }
+            // ==================================================
+            // CREATE TICKET
+            // ==================================================
 
             const response = await fetch('/tickets', {
                 method: 'POST',
@@ -418,39 +483,40 @@ function CreateTicket() {
 
             const data = await response.json();
 
-if (!response.ok) {
-    // Laravel validation errors
-    if (response.status === 422) {
+            // ==================================================
+            // ERROR HANDLING
+            // ==================================================
 
-        const validationErrors =
-            data.errors || {};
+            if (!response.ok) {
+                if (response.status === 422) {
+                    const validationErrors =
+                        data.errors || {};
 
-        const firstError =
-            Object.values(validationErrors)
-                .flat()[0];
+                    const firstError =
+                        Object.values(
+                            validationErrors
+                        ).flat()[0];
 
-        throw new Error(
-            firstError ||
-            data.message ||
-            'Please check the form.'
-        );
-    }
+                    throw new Error(
+                        firstError ||
+                            data.message ||
+                            'Please check the form.'
+                    );
+                }
 
-    throw new Error(
-        data.message ||
-        'Failed to create ticket.'
-    );
-}
+                throw new Error(
+                    data.message ||
+                        'Failed to create ticket.'
+                );
+            }
 
-// SUCCESS
-if (response.ok) {
-    setSavedTicketId(data.ticket.id);
-    setShowSuccessModal(true);
-}
+            // ==================================================
+            // SUCCESS
+            // ==================================================
 
-setMessage(
-    'Ticket created successfully!'
-);
+            setMessage(
+                'Ticket created successfully!'
+            );
 
             // Reset form
             setTitle('');
@@ -461,7 +527,9 @@ setMessage(
             setPriority('low');
             setRemoteAccess('');
             setSystemErrorImage(null);
+            setAttachments([]);
 
+            // Clear system image input
             const imageInput =
                 document.getElementById(
                     'system-error-image'
@@ -471,16 +539,24 @@ setMessage(
                 imageInput.value = '';
             }
 
-            // Redirect after successful creation
-            setTimeout(() => {
+            // Clear attachments input
+            const attachmentsInput =
+                document.getElementById(
+                    'ticket-attachments'
+                );
 
-                window.location.href =
-                    `/tickets/${data.ticket.id}`;
+            if (attachmentsInput) {
+                attachmentsInput.value = '';
+            }
 
-            }, 1000);
-
+            // Redirect to created ticket
+            if (data.ticket?.id) {
+                setTimeout(() => {
+                    window.location.href =
+                        `/tickets/${data.ticket.id}`;
+                }, 1000);
+            }
         } catch (error) {
-
             console.error(
                 'Create ticket error:',
                 error
@@ -488,13 +564,10 @@ setMessage(
 
             setError(
                 error.message ||
-                'Failed to create ticket.'
+                    'Failed to create ticket.'
             );
-
         } finally {
-
             setSubmitting(false);
-
         }
     };
 
@@ -503,7 +576,6 @@ setMessage(
     // ==================================================
 
     if (loading) {
-
         return (
             <div
                 style={{
@@ -514,7 +586,6 @@ setMessage(
                 Loading ticket form...
             </div>
         );
-
     }
 
     // ==================================================
@@ -619,7 +690,9 @@ setMessage(
                         about the problem.
                     </p>
 
-                    {/* SUCCESS */}
+                    {/* ==================================================
+                        SUCCESS
+                    ================================================== */}
 
                     {message && (
                         <div
@@ -636,7 +709,9 @@ setMessage(
                         </div>
                     )}
 
-                    {/* ERROR */}
+                    {/* ==================================================
+                        ERROR
+                    ================================================== */}
 
                     {error && (
                         <div
@@ -652,6 +727,11 @@ setMessage(
                             {error}
                         </div>
                     )}
+
+                    {/* ==================================================
+                        IMPORTANT:
+                        ONLY ONE FORM
+                    ================================================== */}
 
                     <form onSubmit={handleSubmit}>
 
@@ -775,14 +855,16 @@ setMessage(
                                     -- Select Facility --
                                 </option>
 
-                                {facilities.map((facility) => (
-                                    <option
-                                        key={facility.id}
-                                        value={facility.id}
-                                    >
-                                        {facility.name}
-                                    </option>
-                                ))}
+                                {facilities.map(
+                                    (facility) => (
+                                        <option
+                                            key={facility.id}
+                                            value={facility.id}
+                                        >
+                                            {facility.name}
+                                        </option>
+                                    )
+                                )}
 
                             </select>
 
@@ -1005,7 +1087,7 @@ setMessage(
                         </div>
 
                         {/* ==================================================
-                            SYSTEM ERROR PICTURE
+                            TICKET ATTACHMENTS
                         ================================================== */}
 
                         <div
@@ -1015,19 +1097,20 @@ setMessage(
                         >
 
                             <h3>
-                                System Error Picture
+                                Ticket Attachments
                             </h3>
 
                             <label>
-                                Upload Picture of System Error
+                                Upload Supporting Files
                             </label>
 
                             <input
-                                id="system-error-image"
+                                id="ticket-attachments"
                                 type="file"
-                                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                multiple
+                                accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx"
                                 onChange={
-                                    handleImageChange
+                                    handleAttachmentsChange
                                 }
                             />
 
@@ -1038,24 +1121,129 @@ setMessage(
                                     color: '#666',
                                 }}
                             >
-                                JPG, JPEG, PNG, or WEBP.
-                                Maximum size: 5 MB.
+                                Maximum 5 files.
+                                Maximum 10 MB per file.
+                                Allowed: JPG, JPEG, PNG,
+                                WEBP, PDF, DOC, DOCX.
                             </small>
 
-                            {systemErrorImage && (
-                                <p
+                            {/* SELECTED ATTACHMENTS */}
+
+                            {attachments.length > 0 && (
+                                <div
                                     style={{
-                                        marginTop: '8px',
-                                        color: '#176b3a',
+                                        marginTop: '15px',
+                                        padding: '15px',
+                                        background:
+                                            '#f8fafc',
+                                        border:
+                                            '1px solid #e2e8f0',
+                                        borderRadius: '8px',
                                     }}
                                 >
-                                    Selected file:{' '}
+
                                     <strong>
-                                        {
-                                            systemErrorImage.name
-                                        }
+                                        Selected Files
                                     </strong>
-                                </p>
+
+                                    <div
+                                        style={{
+                                            marginTop: '10px',
+                                        }}
+                                    >
+
+                                        {attachments.map(
+                                            (
+                                                file,
+                                                index
+                                            ) => (
+                                                <div
+                                                    key={
+                                                        index
+                                                    }
+                                                    style={{
+                                                        display:
+                                                            'flex',
+                                                        justifyContent:
+                                                            'space-between',
+                                                        alignItems:
+                                                            'center',
+                                                        gap: '10px',
+                                                        padding:
+                                                            '10px',
+                                                        marginBottom:
+                                                            '8px',
+                                                        background:
+                                                            '#fff',
+                                                        border:
+                                                            '1px solid #e5e7eb',
+                                                        borderRadius:
+                                                            '6px',
+                                                    }}
+                                                >
+
+                                                    <div
+                                                        style={{
+                                                            flex: 1,
+                                                        }}
+                                                    >
+
+                                                        <div>
+                                                            📎{' '}
+                                                            <strong>
+                                                                {
+                                                                    file.name
+                                                                }
+                                                            </strong>
+                                                        </div>
+
+                                                        <small
+                                                            style={{
+                                                                color:
+                                                                    '#64748b',
+                                                            }}
+                                                        >
+                                                            {
+                                                                formatFileSize(
+                                                                    file.size
+                                                                )
+                                                            }
+                                                        </small>
+
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            removeAttachment(
+                                                                index
+                                                            )
+                                                        }
+                                                        style={{
+                                                            border:
+                                                                'none',
+                                                            background:
+                                                                '#fee2e2',
+                                                            color:
+                                                                '#b91c1c',
+                                                            padding:
+                                                                '6px 10px',
+                                                            borderRadius:
+                                                                '5px',
+                                                            cursor:
+                                                                'pointer',
+                                                        }}
+                                                    >
+                                                        Remove
+                                                    </button>
+
+                                                </div>
+                                            )
+                                        )}
+
+                                    </div>
+
+                                </div>
                             )}
 
                         </div>
@@ -1079,7 +1267,8 @@ setMessage(
                                 <span
                                     style={{
                                         color: '#777',
-                                        fontWeight: 'normal',
+                                        fontWeight:
+                                            'normal',
                                     }}
                                 >
                                     {' '} (Optional)

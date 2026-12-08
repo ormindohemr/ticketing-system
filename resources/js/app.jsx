@@ -15,7 +15,7 @@ import EditUser from './pages/EditUser';
 import EditTicket from './pages/EditTicket';
 import Register from './pages/Register';
 import PendingUsers from './pages/PendingUsers';
-
+import Analytics from './pages/Analytics';
 
 // ======================================================
 // DASHBOARD
@@ -743,6 +743,10 @@ headers: {
             {pendingUsersCount}
         </span>
     )}
+</a>
+
+<a href="/analytics">
+    Analytics & Reports
 </a>
 
                         </>
@@ -1801,6 +1805,26 @@ if (path === '/users/manage') {
     // AUTHENTICATED ROUTING
     // ==================================================
 
+// ADMIN ANALYTICS PAGE
+if (path === '/analytics') {
+
+    if (user.role !== 'admin') {
+        return (
+            <div style={{ padding: '40px' }}>
+                Access denied.
+                <br />
+                <a href="/">Back to Dashboard</a>
+            </div>
+        );
+    }
+
+    return (
+        <Analytics
+            user={user}
+            onLogout={handleLogout}
+        />
+    );
+}
 
     // CREATE USER
     if (path === '/users/create') {
