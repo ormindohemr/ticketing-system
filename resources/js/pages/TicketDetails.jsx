@@ -1082,8 +1082,11 @@ const formatFileSize = (bytes) => {
     */
 
     const goBack = () => {
-        window.location.href =
-            '/tickets';
+            if (currentUser?.role === 'admin') {
+            window.location.href = '/tickets';
+       } else {
+            window.location.href = '/my-tickets';
+       }
     };
 
     /*
@@ -1237,44 +1240,40 @@ const formatFileSize = (bytes) => {
                 </h2>
 
                 <nav>
+    <a href="/dashboard">
+        Dashboard
+    </a>
 
-                    <a href="/dashboard">
-                        Dashboard
-                    </a>
+    {currentUser?.role === 'admin' && (
+        <a href="/tickets">
+            All Tickets
+        </a>
+    )}
 
-                    {currentUser?.role ===
-                        'admin' && (
-                        <a href="/tickets">
-                            All Tickets
-                        </a>
-                    )}
+    <a href="/tickets/create">
+        Create Ticket
+    </a>
 
-                    <a href="/tickets/create">
-                        Create Ticket
-                    </a>
+    <a href="/my-tickets">
+        My Tickets
+    </a>
 
-                    <a href="/tickets">
-                        My Tickets
-                    </a>
+    {currentUser?.role === 'admin' && (
+        <>
+            <a href="/categories/manage">
+                Categories
+            </a>
 
-                    {currentUser?.role ===
-                        'admin' && (
-                        <>
-                            <a href="/categories/manage">
-                                Categories
-                            </a>
+            <a href="/departments/manage">
+                Departments
+            </a>
 
-                            <a href="/departments/manage">
-                                Departments
-                            </a>
-
-                            <a href="/users/manage">
-                                Users
-                            </a>
-                        </>
-                    )}
-
-                </nav>
+            <a href="/users/manage">
+                Users
+            </a>
+        </>
+    )}
+</nav>
 
                 <div className="sidebar-user">
 

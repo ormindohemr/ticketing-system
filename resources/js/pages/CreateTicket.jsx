@@ -74,6 +74,7 @@ function CreateTicket() {
                 // Auto-fill user information
                 setEmail(data.email || '');
                 setFullname(data.name || '');
+                setFacilityId(data.facility_id ? String(data.facility_id) : '');
             })
             .catch((error) => {
                 console.error(
@@ -402,21 +403,6 @@ function CreateTicket() {
             // ==================================================
 
             formData.append(
-                'email',
-                email.trim()
-            );
-
-            formData.append(
-                'fullname',
-                fullname.trim()
-            );
-
-            formData.append(
-                'facility_id',
-                facilityId
-            );
-
-            formData.append(
                 'title',
                 title.trim()
             );
@@ -521,7 +507,6 @@ function CreateTicket() {
             // Reset form
             setTitle('');
             setDescription('');
-            setFacilityId('');
             setCategoryId('');
             setDepartmentId('');
             setPriority('low');
@@ -773,17 +758,13 @@ function CreateTicket() {
                                         </span>
                                     </label>
 
-                                    <input
-                                        type="email"
-                                        value={email}
-                                        onChange={(e) =>
-                                            setEmail(
-                                                e.target.value
-                                            )
-                                        }
-                                        placeholder="Enter email address"
-                                        required
-                                    />
+<input
+    type="email"
+    value={email}
+    readOnly
+    placeholder="Loading email..."
+    required
+/>
 
                                 </div>
 
@@ -802,17 +783,13 @@ function CreateTicket() {
                                         </span>
                                     </label>
 
-                                    <input
-                                        type="text"
-                                        value={fullname}
-                                        onChange={(e) =>
-                                            setFullname(
-                                                e.target.value
-                                            )
-                                        }
-                                        placeholder="Enter full name"
-                                        required
-                                    />
+<input
+    type="text"
+    value={fullname}
+    readOnly
+    placeholder="Loading full name..."
+    required
+/>
 
                                 </div>
 
@@ -841,33 +818,19 @@ function CreateTicket() {
                                 </span>
                             </label>
 
-                            <select
-                                value={facilityId}
-                                onChange={(e) =>
-                                    setFacilityId(
-                                        e.target.value
-                                    )
-                                }
-                                required
-                            >
-
-                                <option value="">
-                                    -- Select Facility --
-                                </option>
-
-                                {facilities.map(
-                                    (facility) => (
-                                        <option
-                                            key={facility.id}
-                                            value={facility.id}
-                                        >
-                                            {facility.name}
-                                        </option>
-                                    )
-                                )}
-
-                            </select>
-
+<input
+    type="text"
+    value={
+        facilities.find(
+            (facility) =>
+                String(facility.id) === String(facilityId)
+        )?.name || ''
+    }
+    readOnly
+    placeholder="Loading facility..."
+    required
+/>
+                         
                         </div>
 
                         {/* ==================================================
